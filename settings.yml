@@ -1,0 +1,6 @@
+Service:
+  name: "go-api-limiter"
+  description: "A service to limit API requests"  
+  version: "1.0.0"
+  debug: false
+  port: 8080
