@@ -3,30 +3,62 @@ package utils
 import (
 	"bytes"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+
+	"github.com/sanservices/apilogger/v2"
 )
 
-func Get(url string, respBody interface{}, apiKey string) error {
-	// Create a new GET request
-	req, err := http.NewRequest("GET", url, nil)
+func Get(urlStr string, respBody interface{}, apiKey string, authorization string) error {
+	req, err := http.NewRequest("GET", urlStr, nil)
 	if err != nil {
 		return err
 	}
 
-	// Add authorization and set content-type header
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("apiKey", apiKey)
+	req.Header.Set("Authorization", "Bearer "+authorization)
 
-	// Send the HTTP request and handle the response
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
+		// Go's TLS handshake errors are wrapped in *url.Error
+		if urlErr, ok := err.(*url.Error); ok {
+			switch e := urlErr.Err.(type) {
+			case x509.CertificateInvalidError:
+				fmt.Println("===== TLS Certificate Invalid =====")
+				fmt.Printf("Reason: %v\n", e.Reason)
+				printCert(e.Cert)
+			case x509.UnknownAuthorityError:
+				fmt.Println("===== Unknown Certificate Authority =====")
+				printCert(e.Cert)
+			case x509.HostnameError:
+				fmt.Println("===== Hostname Mismatch =====")
+				printCert(e.Certificate)
+			default:
+				apilogger.Error(req.Context(), apilogger.LogCatServiceOutput, urlErr.Err)
+			}
+		}
 		return err
 	}
 	defer resp.Body.Close()
 
-	// Decode the response body onto out dto
+	if resp.TLS != nil {
+		for _, cert := range resp.TLS.PeerCertificates {
+			fmt.Println("===== Certificate =====")
+			fmt.Printf("Subject CN: %s\n", cert.Subject.CommonName)
+			fmt.Printf("Issuer CN: %s\n", cert.Issuer.CommonName)
+			fmt.Printf("Not Before: %s\n", cert.NotBefore)
+			fmt.Printf("Not After:  %s\n", cert.NotAfter)
+			fmt.Printf("DNS Names:  %v\n", cert.DNSNames)
+			fmt.Println()
+		}
+	}
+
+	// If no error, decode response
 	if err := json.NewDecoder(resp.Body).Decode(respBody); err != nil {
 		return err
 	}
@@ -34,7 +66,20 @@ func Get(url string, respBody interface{}, apiKey string) error {
 	return nil
 }
 
-func Post(url string, reqBody interface{}, respBody interface{}) error {
+// Helper to pretty-print certificate info
+func printCert(cert *x509.Certificate) {
+	if cert == nil {
+		fmt.Println("No certificate available")
+		return
+	}
+	fmt.Printf("Subject CN: %s\n", cert.Subject.CommonName)
+	fmt.Printf("Issuer CN:  %s\n", cert.Issuer.CommonName)
+	fmt.Printf("Valid From: %s\n", cert.NotBefore)
+	fmt.Printf("Valid To:   %s\n", cert.NotAfter)
+	fmt.Printf("DNS Names:  %v\n", cert.DNSNames)
+}
+
+func Post(url string, reqBody interface{}, respBody interface{}, apiKey string, authorization string) error {
 	// Marshal the request body into JSON
 	requestBodyBytes, err := json.Marshal(reqBody)
 	if err != nil {
@@ -49,6 +94,8 @@ func Post(url string, reqBody interface{}, respBody interface{}) error {
 
 	// Add headers
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("apiKey", apiKey)
+	req.Header.Set("Authorization", "Bearer "+authorization)
 
 	// Create a custom HTTP client with TLS configuration
 	client := &http.Client{
