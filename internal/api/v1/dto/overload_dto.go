@@ -37,3 +37,20 @@ func (r *PostOverloadRS) ToConvertPostOverload() entity.PostOverload {
 		Authorization: r.Body.Authorization,
 	}
 }
+
+type PostReadAndAsyncFileRS struct {
+	// in: body
+	Body struct {
+		Url      string `json:"url"`
+		ApiKey   string `json:"apiKey"`
+		FilePath string `json:"filePath"`
+	}
+}
+
+func (r *PostReadAndAsyncFileRS) ToConvertPostReadAndAsyncFile() entity.PostReadAndAsyncFile {
+	return entity.PostReadAndAsyncFile{
+		Url:      r.Body.Url,
+		ApiKey:   r.Body.ApiKey,
+		FilePath: r.Body.FilePath,
+	}
+}
